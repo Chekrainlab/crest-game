@@ -3,7 +3,7 @@
 **A surfing game about one big wave: a 6 to 9 metre breaking wave, a board that obeys real forces, and a tube you can ride through.**
 Unreal Engine 5.9, C++ and HLSL. [Описание на русском](README.ru.md)
 
-**Windows version: coming soon to itch.io** · **[Play the first version in your browser](https://chekrainlab.github.io/crest-surf/)** (simpler graphics, nothing to install, [code](https://github.com/Chekrainlab/crest-surf))
+**[Get the Windows version on itch.io](https://chekrainlab.itch.io/crest-surfing)** · **[Play the first version in your browser](https://chekrainlab.github.io/crest-surf/)** (simpler graphics, nothing to install, [code](https://github.com/Chekrainlab/crest-surf))
 
 ![Riding inside the tube](docs/tube.jpg)
 
@@ -13,7 +13,7 @@ Unreal Engine 5.9, C++ and HLSL. [Описание на русском](README.r
 
 ## Play
 
-The finished Windows version will be sold on itch.io; the link will appear here. Unpack the whole archive and run `Crest.exe` (Windows 10/11, DirectX 12 graphics card). The game has no paid publisher signature, so Windows may show a warning: choose "More info", then "Run anyway".
+The finished Windows version is sold on [itch.io](https://chekrainlab.itch.io/crest-surfing). Unpack the whole archive and run `Crest.exe` (Windows 10/11, DirectX 12 graphics card). The game has no paid publisher signature, so Windows may show a warning: choose "More info", then "Run anyway".
 
 | Key | Action |
 |---|---|
@@ -52,7 +52,7 @@ The simulation is checked outside the engine: `Tests/run.sh sim|tricks|camera|st
 
 ## Building from source
 
-The repository holds the code, not a complete Unreal project. The surfer's body and skin are based on Epic's MetaHuman content, which may be shipped inside a finished game but not shared as separate files, so they are left out together with the `Content` folder. The scripts also use fixed paths (`D:\UE_5.9`, `D:\projects\crest-unreal`) and take some models from the browser version. To play, use the finished version from itch.io when it is out.
+The repository holds the code, not a complete Unreal project. The surfer's body and skin are based on Epic's MetaHuman content, which may be shipped inside a finished game but not shared as separate files, so they are left out together with the `Content` folder. The scripts also use fixed paths (`D:\UE_5.9`, `D:\projects\crest-unreal`) and take some models from the browser version. To play, use the finished version from [itch.io](https://chekrainlab.itch.io/crest-surfing).
 
 ## How it was made
 
