@@ -3,6 +3,8 @@
 **Игра про сёрфинг на одной большой волне: волна высотой от 6 до 9 метров, доска, которая слушается настоящих сил, и труба, сквозь которую можно проехать.**
 Unreal Engine 5.9, C++ и HLSL. [Description in English](README.md)
 
+**[Скачать для Windows](https://github.com/Chekrainlab/crest-game/releases/latest)** · **[Играть в первую версию в браузере](https://chekrainlab.github.io/crest-surf/)** (графика проще, устанавливать ничего не нужно, [код](https://github.com/Chekrainlab/crest-surf))
+
 ![Заезд внутри трубы](docs/tube.jpg)
 
 | День | Закат | Шторм |

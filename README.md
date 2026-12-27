@@ -3,6 +3,8 @@
 **A surfing game about one big wave: a 6 to 9 metre breaking wave, a board that obeys real forces, and a tube you can ride through.**
 Unreal Engine 5.9, C++ and HLSL. [Описание на русском](README.ru.md)
 
+**[Download for Windows](https://github.com/Chekrainlab/crest-game/releases/latest)** · **[Play the first version in your browser](https://chekrainlab.github.io/crest-surf/)** (simpler graphics, nothing to install, [code](https://github.com/Chekrainlab/crest-surf))
+
 ![Riding inside the tube](docs/tube.jpg)
 
 | Day | Sunset | Storm |
