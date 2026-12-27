@@ -1,0 +1,43 @@
+// Брызги: карточки лицом к камере. Texture2D Data (256×96): по две точки на частицу —
+// (сдвиг от компонента в см, полуразмер) и (прозрачность, случайное число, возраст 0–1, 1) у клуба,
+// (прозрачность, угол полёта на экране, вытянутость, 0) у капли.
+#pragma once
+#include "/Project/Wave.ush"
+
+float4 CrestSprayData(Texture2D Data, float2 id, int part) { int2 c = int2(id + 0.5); return Data.Load(int3(c.x * 2 + part, c.y, 0)); }
+
+float3 CrestSprayOffset(Texture2D Data, float2 corner, float2 id, float kind)
+{
+	float4 a = CrestSprayData(Data, id, 0), b = CrestSprayData(Data, id, 1);
+	float2 q = corner * 2.0 - 1.0;
+	float size = abs(b.w - kind) < 0.5 ? a.w : 0.0;
+	float index = floor(id.y + 0.5) * 128.0 + floor(id.x + 0.5);
+	if (kind < 0.5)
+	{
+		// Капля смазана вдоль полёта, как на снимке
+		float2 dir = float2(cos(b.y), sin(b.y));
+		q = dir * q.x * max(b.z, 1.0) + float2(-dir.y, dir.x) * q.y;
+		q.y = -q.y;
+	}
+	return a.xyz + (ResolvedView.ViewRight * q.x - ResolvedView.ViewUp * q.y) * size - float3(corner.x * 50.0, index, corner.y * 50.0);
+}
+
+float CrestMist(Texture2D State, Texture2D Data, Texture2D Foam, SamplerState FS, float2 corner, float2 id, out float3 Tint, out float3 Glow)
+{
+#define F(p) Texture2DSample(Foam, FS, p)
+	float4 b = CrestSprayData(Data, id, 1);
+	float2 q = corner * 2.0 - 1.0;
+	float r = length(q), a = b.y * 6.283, k = b.z;
+	float2 uv = float2(q.x * cos(a) + q.y * sin(a), q.y * cos(a) - q.x * sin(a)) * 0.17 + b.y * float2(7.3, 3.1);
+	float bump = F(uv).b * 0.42 + F(uv * 2.7 + 0.4 + k * 0.05).b * 0.33 + F(uv * 7.1 + 0.7 - k * 0.08).b * 0.25;
+	float body = smoothstep(0.10 + 0.55 * k, 1.45 + 0.55 * k, (1.0 - r) * 1.25 + (bump - 0.5) * 2.3 + 0.1);
+	// Клуб освещён как шар с буграми: светлый верх, сизые провалы
+	float lit = saturate(0.55 - q.y * 0.35 + (bump - 0.5) * 1.6);
+	Tint = lerp(float3(0.62, 0.78, 0.98), float3(0.88, 0.95, 1.0), smoothstep(0.05, 0.75, lit));
+	// Солнце светит сквозь пыль навстречу камере: тёплый верх, голубые тени
+	Glow = lerp(float3(0.10, 0.14, 0.18), float3(0.50, 0.46, 0.41), smoothstep(0.1, 0.85, lit));
+	float4 Sky = CrestState(State, 25, 0);
+	Glow *= lerp(1.0, float3(0.30, 0.33, 0.36), Sky.x) * lerp(1.0, float3(0.62, 0.36, 0.21), Sky.y) + float3(0.5, 0.6, 0.8) * Sky.w;
+	return saturate(body * b.x * 0.75 * smoothstep(1.0, 0.3, r));
+#undef F
+}

@@ -1,0 +1,21 @@
+# Временное и собираемое Unreal
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+Build/*/FileOpenOrder/
+*.log
+*.pdb
+.vs/
+*.sln
+
+# Готовая игра: лежит в Releases
+*.zip
+Для друзей/
+
+# Тело и кожа сёрфера сделаны из материалов Epic (MetaHuman): отдельными файлами не раздаём
+Content/
+Source_Assets/*
+!Source_Assets/Fish.glb
+!Source_Assets/Longboard.glb
+!Source_Assets/Shortboard.glb

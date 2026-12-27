@@ -1,0 +1,84 @@
+// Вид воды: рябь, пена, просвет гребня. Форма берётся из Wave.ush в каждой точке экрана, поэтому блики гладкие.
+#pragma once
+#include "/Project/Wave.ush"
+
+float3 CrestWater(Texture2D State, Texture2D Waves, SamplerState WS, Texture2D Foam, SamplerState FS, Texture2D Wake, SamplerState KS,
+	float2 uz, float2 stepUZ, float pixelDepth, out float3 Normal, out float Rough, out float Spec, out float3 Sss)
+{
+#define W(p) Texture2DSample(Waves, WS, p)
+#define F(p) Texture2DSample(Foam, FS, p)
+	float4 St = CrestState(State, 0, 0), K = CrestState(State, 1, 0), C = CrestState(State, 2, 0), Sky = CrestState(State, 25, 0), Rider = CrestState(State, 24, 0);
+	float d = pixelDepth * 0.01, nearK = exp(-d * 0.012), t = K.w, u = uz.x, z = C.x + uz.y, H = K.z;
+	FCrestSurface s = CrestSurface(State, u, z, CrestSpacing(St, uz, stepUZ), 0);
+	float3 g = normalize(cross(s.dz, s.du)); // оси игры: Y вверх
+	float3 N = g.xzy, T = normalize(s.du.xzy), B = normalize(float3(0, 1, 0) - N * N.y);
+	T = normalize(T - N * dot(T, N));
+	float2 mat_ = float2(s.along + C.y, z);
+	float high = s.relY / H, stage = s.stage, steep = smoothstep(0.12, 0.75, 1.0 - g.y) * smoothstep(-0.1, 0.25, g.x);
+
+	float4 w0 = W(mat_ / 240.0 + t * float2(0.005, 0.001)), w1 = W(mat_ / 90.0 + float2(t * 0.011, 0)), w2 = W(mat_ / 31.0 + t * float2(0.026, 0.007));
+	float4 w3 = W(mat_ / 9.1 + t * float2(0.055, -0.021)), w4 = W(mat_ / 2.6 + t * float2(0.11, 0.05)), w5 = W(mat_ / 0.83 + t * float2(0.2, 0.1));
+	float2 rip = (w0.zw - 0.5) * 0.10 + (w1.xy - 0.5) * 0.20 + (w2.zw - 0.5) * 0.28 + (w3.xy - 0.5) * 0.28 + ((w4.zw - 0.5) * 0.24 + (w5.xy - 0.5) * 0.12) * nearK;
+	rip *= 1.0 - 0.35 * steep;
+	// Шторм: рябь злее, дождь бьёт кругами
+	rip *= 1.0 + 0.55 * Sky.x;
+	if (Sky.z > 0.01 && d < 45.0) for (int k = 0; k < 3; k++)
+	{
+		float2 q = (mat_ + k * 0.37) * (2.6 + k * 0.9), cell = floor(q);
+		float3 r = frac(sin(float3(dot(cell, float2(127.1, 311.7)), dot(cell, float2(269.5, 183.3)), dot(cell, float2(419.2, 371.9))) + k * 17.0) * 43758.5453);
+		float beat = t * (1.4 + r.z) + r.x * 9.0, age = frac(beat);
+		float2 at = frac(q) - 0.5 - (frac(r.xy + floor(beat) * 0.618) - 0.5) * 0.5;
+		float away_ = length(at), ring = sin((away_ - age * 0.42) * 55.0) * exp(-abs(away_ - age * 0.42) * 26.0) * (1.0 - age);
+		rip += at / max(away_, 0.01) * ring * 0.55 * Sky.z * smoothstep(45.0, 12.0, d);
+	}
+
+	// Где пена: губа, вал обрушения, удар губы, след волны, след доски, барашки
+	float lip = smoothstep(1.7, 2.4, stage) * (1 - smoothstep(4.2, 5.0, stage));
+	float tip = lip * smoothstep(9.1, 11.8, u) * (1 - smoothstep(12.2, 14.4, u));
+	float roll = smoothstep(3.15, 4.1, stage) * smoothstep(5.5, 8.5, u) * (1 - smoothstep(17.0, 20.2, u));
+	float landing = smoothstep(2.85, 3.05, stage) * (1 - smoothstep(3.9, 4.6, stage)) * smoothstep(17.2, 18.6, u) * (1 - smoothstep(19.2, 20.0, u));
+	float trail = smoothstep(3.0, 3.8, stage) * (1 - smoothstep(7.5, 10.0, u)) * exp(min(0.0, s.relX) / (9.0 * H));
+	float amount = max(max(tip * 0.86, roll), max(landing * 0.7, trail * 0.8));
+	// Кромка перед обрушением: рваная белая полоса, языки пены стекают по стенке
+	float fray = F(mat_.yx * float2(0.031, 0.026)).b * 0.4 + F(mat_.yx * float2(0.127, 0.085) + 0.3).r * 0.6;
+	float ready = smoothstep(0.65, 1.35, stage + (fray - 0.5) * 0.8) * (1 - smoothstep(3.0, 3.8, stage));
+	float tongue = 8.9 + ready * (0.9 + 4.6 * fray * fray);
+	float fringe = ready * smoothstep(6.2, 8.2, u) * (1 - smoothstep(tongue - 1.0, tongue + 0.8, u));
+	amount = max(amount, fringe * (0.58 + 0.28 * smoothstep(0.3, 0.7, fray) + 0.16 * smoothstep(1.4, 2.0, stage)));
+	float2 away = abs(mat_ - Rider.xy);
+	float wake = Texture2DSampleLevel(Wake, KS, mat_ / 128.0, 0).r * exp(-0.25 * C.z) * (1 - smoothstep(48.0, 60.0, max(away.x, away.y))) * C.w;
+	amount = max(amount, min(wake, 0.9));
+	float patchy = smoothstep(0.80, 0.98, F(mat_ * float2(0.0062, 0.0098) + 0.61).b) * smoothstep(0.55, 0.95, F(mat_ * float2(0.021, 0.052) + 0.2).b);
+	// В шторм ветер рвёт барашки и тянет пену полосами
+	float streak = smoothstep(0.52, 0.80, F(mat_ * float2(0.019, 0.100) + 0.17).b) * smoothstep(0.35, 0.8, F(mat_ * float2(0.017, 0.013) + 0.4).b);
+	amount = max(amount, streak * (0.30 + 0.16 * F(mat_ * 0.11).g) * Sky.x * (1.0 - 0.7 * steep));
+	amount = max(amount, patchy * 0.42 * (1.0 - 0.75 * steep) * (1.0 - smoothstep(0.1, 0.35, high)));
+	float4 f1 = F(mat_ * 0.075), f2 = F(mat_.yx * 0.23 + 0.37), f3 = F(mat_ * 0.71 + 0.11);
+	float lace = f1.r * 0.5 + f2.r * 0.32 + f3.g * 0.18;
+	float foam = smoothstep(1.0 - amount, 1.32 - amount * 0.95, lace * 1.04 + 0.03) * step(0.01, amount);
+	foam = max(foam, smoothstep(0.84, 1.0, amount) * (0.8 + 0.2 * lace));
+
+	float2 lump = (w3.zw - 0.5) * 0.9 + (w4.xy - 0.5) * 0.8 + (w5.zw - 0.5) * 0.8, bend = lerp(rip, lump, foam);
+	Normal = normalize(N - (T * bend.x + B * bend.y));
+
+	// Толщина воды: тонкий гребень и губа пропускают солнце
+	float thin = smoothstep(0.25, 1.0, high) * smoothstep(6.0, 9.0, u) * (1 - smoothstep(16.5, 18.5, u));
+	thin = max(thin, lip * smoothstep(8.5, 10.5, u) * (1 - smoothstep(14.0, 16.0, u)) * 0.85);
+	float strand = F(float2(mat_.y * 0.013, mat_.x * 0.010)).a * 0.34 + F(float2(mat_.y * 0.041 + 0.3, mat_.x * 0.022)).a * 0.30 + F(mat_ * float2(0.05, 0.033)).b * 0.36;
+	float rise = high + (strand - 0.5) * 0.22, murk = F(mat_ * 0.004 + 0.3).b * 0.6 + F(mat_ * 0.013).b * 0.4;
+	float3 deep = float3(0.0014, 0.0120, 0.0330), mid = float3(0.0030, 0.0480, 0.0880), teal = float3(0.016, 0.31, 0.40);
+	deep = lerp(deep, float3(0.0090, 0.0270, 0.0330), Sky.x); mid = lerp(mid, float3(0.0200, 0.0680, 0.0740), Sky.x); teal = lerp(teal, float3(0.040, 0.230, 0.220), Sky.x);
+	deep += float3(0.003, 0.016, 0.034) * Sky.y; mid += float3(0.004, 0.024, 0.050) * Sky.y;
+	teal = lerp(teal, float3(0.085, 0.420, 1.050), Sky.y); // оранжевый свет съедает синеву, поэтому её здесь с запасом
+	float3 body = lerp(deep, mid, saturate(0.04 + 0.35 * murk * murk + 0.8 * smoothstep(0.4, 1.15, rise)));
+	body *= 1.0 - 0.5 * steep * (1.0 - smoothstep(0.15, 0.7, rise));
+	body += teal * 0.10 * smoothstep(0.05, 0.8, amount) * (0.4 + 0.6 * f1.b);
+	float glow = thin * (0.68 + 0.42 * smoothstep(0.1, 0.9, strand)) * smoothstep(0.40, 1.08, rise);
+	glow *= 1.0 + 0.9 * Sky.y;
+	Sss = lerp(teal * glow * 0.75 + float3(0.0, 0.010, 0.014), float3(0.35, 0.45, 0.45), foam * 0.6);
+	Rough = lerp(lerp(0.045, 0.24, 1.0 - exp(-d * 0.010)), 0.75, foam);
+	Spec = lerp(0.255, 0.35, foam);
+	return lerp(body, float3(0.86, 0.90, 0.91) * (0.72 + 0.28 * f3.g), foam);
+#undef W
+#undef F
+}

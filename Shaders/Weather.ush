@@ -1,0 +1,38 @@
+// Дождь вокруг камеры и молния вдалеке. Погода лежит в строке 0 текстуры State:
+//   25: шторм, закат, дождь, вспышка   26: сдвиг дождя относительно камеры, м   27: скорость дождя относительно камеры, м/с (оси сцены)
+#pragma once
+#include "/Project/Wave.ush"
+
+static const float3 CrestRainBox = float3(26, 26, 18); // то же число в CrestWeather.cpp
+
+float3 CrestHash3(float n) { float3 p = frac(n * float3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return frac((p.xxy + p.yzz) * p.zyx); }
+
+/** Капля — тонкая чёрточка вдоль своего полёта; коробка с дождём едет перед камерой, места капель в мире не меняются */
+float3 CrestRainOffset(Texture2D State, float2 corner, float2 id, out float Fade)
+{
+	float index = floor(id.y + 0.5) * 128.0 + floor(id.x + 0.5);
+	float3 shift = CrestState(State, 26, 0).xyz, v = CrestState(State, 27, 0).xyz, mid = ResolvedView.ViewForward * 11.0;
+	float3 p = (frac(CrestHash3(index + 1.0) + (shift - mid) / CrestRainBox) - 0.5) * CrestRainBox + mid;
+	float speed = max(length(v), 0.1), away = length(p), wide = max(0.0022, away * 0.00055);
+	float3 along = v / speed, across = normalize(cross(along, p) + 1e-4);
+	float2 q = corner * 2.0 - 1.0;
+	Fade = smoothstep(0.9, 2.5, away) * smoothstep(21.0, 12.0, away) * (0.0022 / wide * 0.6 + 0.4) * CrestState(State, 25, 0).z * step(0.0, dot(p, ResolvedView.ViewForward));
+	return (p + along * q.y * speed * 0.011 + across * q.x * wide) * 100.0 * (Fade > 0.001 ? 1.0 : 0.0) - float3(corner.x * 50.0, index, corner.y * 50.0);
+}
+
+float CrestBoltNoise(float y, float seed) { float i = floor(y), f = frac(y); return lerp(CrestHash3(i + seed).x, CrestHash3(i + 1.0 + seed).x, f) - 0.5; }
+float CrestBoltPath(float h, float seed) { return CrestBoltNoise(h * 5.0, seed) * 0.26 + CrestBoltNoise(h * 13.0, seed + 40.0) * 0.10 + CrestBoltNoise(h * 37.0, seed + 90.0) * 0.035; }
+
+/** h: 0 у воды, 1 у туч */
+float3 CrestBolt(float2 uv, float seed, float power)
+{
+	float h = 1.0 - uv.y, x = uv.x - 0.5, main_ = CrestBoltPath(h, seed);
+	float d = abs(x - main_), glow = 0.0011 / (d + 0.0006) * smoothstep(0.16, 0.0, d);
+	for (int k = 0; k < 3; k++)
+	{
+		float from = 0.80 - 0.22 * k, len = 0.20 + 0.12 * CrestHash3(seed + k * 7.0).y, t = (from - h) / len, s = CrestHash3(seed + k * 3.0).z > 0.5 ? 1.0 : -1.0;
+		float b = CrestBoltPath(from, seed) + s * t * 0.13 + CrestBoltNoise(h * 24.0, seed + 200.0 + k * 50.0) * 0.05 * saturate(t * 3.0);
+		glow += step(0.0, t) * step(t, 1.0) * (1.0 - t) * 0.0004 / (abs(x - b) + 0.0006) * smoothstep(0.12, 0.0, abs(x - b));
+	}
+	return float3(0.72, 0.80, 1.0) * glow * power * smoothstep(0.5, 0.40, abs(x)) * smoothstep(1.0, 0.86, h);
+}

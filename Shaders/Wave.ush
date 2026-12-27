@@ -1,0 +1,116 @@
+// Форма волны на видеокарте: зеркало Source/CrestUnreal/Sim/Wave.h. Меняешь формулу здесь — меняй и там.
+// Текстура State (32×16, float4): строка 0 — этот кадр, строка 1 — прошлый, строки 2–7 — контрольные точки стадий.
+//   0: crest(0), scaleX, высота, крутизна   1: фронт, радиус затишья, H, секунды   2: центр сетки Z, crestX, время заезда, след включён
+//   3–9: узлы стадий   10–16: Герстнер kx, kz, фаза у гребня, амплитуда   17–23: размах qA   24: доска (координата воды, z, сила)
+#pragma once
+#define CREST_SEGMENTS 22.0
+
+struct FCrestSurface { float3 p; float3 du; float3 dz; float relX; float relY; float along; float alongU; float stage; };
+
+float4 CrestState(Texture2D State, int x, int y) { return State.Load(int3(x, y, 0)); }
+
+float CrestStage(Texture2D State, int row, float dist, out float slope)
+{
+	slope = 0;
+	float3 first = CrestState(State, 3, row).xyz, last = CrestState(State, 9, row).xyz;
+	if (dist <= first.x) return 0;
+	if (dist >= last.x) return last.y;
+	float3 a = first, b = last;
+	for (int k = 1; k < 7; k++)
+	{
+		b = CrestState(State, 3 + k, row).xyz;
+		if (dist < b.x) break;
+		a = b;
+	}
+	float h = b.x - a.x, t = (dist - a.x) / h, t2 = t * t, t3 = t2 * t, ma = a.z * h, mb = b.z * h;
+	slope = ((6 * t2 - 6 * t) * (a.y - b.y) + (3 * t2 - 4 * t + 1) * ma + (3 * t2 - 2 * t) * mb) / h;
+	return (2 * t3 - 3 * t2 + 1) * a.y + (t3 - 2 * t2 + t) * ma + (3 * t2 - 2 * t3) * b.y + (t3 - t2) * mb;
+}
+
+/** p.x — от гребня, p.y — высота, p.z — сдвиг вдоль гребня от z; метры */
+FCrestSurface CrestSurface(Texture2D State, float u, float z, float spacing, int row)
+{
+	FCrestSurface s;
+	float4 W = CrestState(State, 0, row), K = CrestState(State, 1, row);
+	const float R = 7.0, L = 260.0;
+	float root = sqrt(z * z + R * R), slope;
+	float s0 = CrestStage(State, row, K.x - (root - R), slope);
+	float g = max(0.0, 1.0 - 0.5 * s0);
+	s.stage = s0 + W.w * g * g;
+	float stageZ = -(1.0 - W.w * g) * slope * z / root;
+	float zl = z / L, env = 1.0 / (1.0 + zl * zl * zl * zl), envZ = -4.0 * zl * zl * zl / L * env * env;
+
+	float st = min(s.stage, 5.0 - 1e-5);
+	int j = int(st);
+	float t = st - j, t2 = t * t, t3 = t2 * t;
+	float4 wk = 0.5 * float4(-t3 + 2 * t2 - t, 3 * t3 - 5 * t2 + 2, -3 * t3 + 4 * t2 + t, t3 - t2);
+	float4 dk = 0.5 * float4(-3 * t2 + 4 * t - 1, 9 * t2 - 10 * t, -9 * t2 + 8 * t + 1, 3 * t2 - 2 * t);
+	float uc = clamp(u, 0.0, CREST_SEGMENTS);
+	int i = min(int(uc), 21);
+	t = uc - i; t2 = t * t; t3 = t2 * t;
+	float r = 1.0 - t;
+	float4 bu = float4(r * r * r, 3 * t3 - 6 * t2 + 4, -3 * t3 + 3 * t2 + 3 * t + 1, t3) / 6.0;
+	float4 cu = 0.5 * float4(-r * r, 3 * t2 - 4 * t, -3 * t2 + 2 * t + 1, t2);
+	float3 p = 0, pu = 0;
+	float2 ps = 0;
+	for (int k = 0; k < 4; k++)
+	{
+		int y = 2 + clamp(j + k - 1, 0, 5);
+		float3 a = CrestState(State, i, y).xyz, b = CrestState(State, i + 1, y).xyz, c = CrestState(State, i + 2, y).xyz, d = CrestState(State, i + 3, y).xyz;
+		float3 v = a * bu.x + b * bu.y + c * bu.z + d * bu.w;
+		p += wk[k] * v;
+		pu += wk[k] * (a * cu.x + b * cu.y + c * cu.z + d * cu.w);
+		ps += dk[k] * v.xy;
+	}
+	p += (u - uc) * pu;
+
+	float S = W.y, H = W.z;
+	s.relX = S * p.x; s.relY = H * env * p.y;
+	s.along = S * p.z; s.alongU = S * pu.z;
+	float3 bu3 = float3(S * pu.x, H * env * pu.y, 0), bz3 = float3(S * ps.x * stageZ, H * (envZ * p.y + env * ps.y * stageZ), 1);
+	float bell = 0.7 * exp(-s.relX * s.relX / (K.y * K.y)), m = 1.0 - bell, mx = 2.0 * bell * s.relX / (K.y * K.y);
+	float3 G = 0, Gx = 0, Gz = 0;
+	for (int w = 0; w < 7; w++)
+	{
+		float4 a = CrestState(State, 10 + w, row);
+		float2 q = CrestState(State, 17 + w, row).xy;
+		// Волны короче сетки гасим, иначе вдали рябит
+		float fade = saturate(6.2832 / (length(a.xy) * max(spacing, 1e-3)) * 0.5 - 1.0), sn, cs;
+		sincos(a.x * s.relX + a.y * z + a.z, sn, cs);
+		sn *= fade; cs *= fade;
+		G += float3(q.x * cs, a.w * sn, q.y * cs);
+		float3 d = float3(-q.x * sn, a.w * cs, -q.y * sn);
+		Gx += d * a.x;
+		Gz += d * a.y;
+	}
+	float3 D = m * Gx + mx * G;
+	s.p = float3(s.relX, s.relY, 0) + m * G;
+	s.du = bu3 + bu3.x * D;
+	s.dz = bz3 + bz3.x * D + m * Gz;
+	return s;
+}
+
+float CrestSpacing(float4 W, float2 uz, float2 stepUZ) { return max(stepUZ.x * W.y * (uz.x < 0.0 || uz.x > CREST_SEGMENTS - 4.0 ? 2.0 : 0.6), stepUZ.y); }
+
+/** Рваная кромка: бугры воды на самом гребне, только для вида, до 25 см */
+float CrestFray(float u, float z, float stage)
+{
+	float n = sin(z * 1.9 + 1.3 * sin(z * 0.53)) * 0.5 + sin(z * 4.3 + 2.0 * sin(z * 0.91)) * 0.3 + sin(z * 0.77 + 2.0) * 0.4;
+	return 0.21 * max(0.0, n) * smoothstep(0.9, 1.6, stage) * (1 - smoothstep(2.6, 3.4, stage)) * smoothstep(7.4, 8.4, u) * (1 - smoothstep(8.8, 9.8, u));
+}
+
+/** Сдвиг вершины сетки. В прошлом кадре та же капля воды была на другом месте профиля: по ней сглаживание и находит точку */
+float3 CrestOffset(Texture2D State, float2 uz, float2 stepUZ, bool previous)
+{
+	float4 C = CrestState(State, 2, 0);
+	float z = C.x + uz.y, spacing = CrestSpacing(CrestState(State, 0, 0), uz, stepUZ), center = C.x;
+	FCrestSurface s = CrestSurface(State, uz.x, z, spacing, 0);
+	if (previous)
+	{
+		float4 P = CrestState(State, 2, 1);
+		s = CrestSurface(State, uz.x + (C.y - P.y) / max(s.alongU, 0.5), z, spacing, 1);
+		center = P.x;
+	}
+	s.p.y += CrestFray(uz.x, z, s.stage);
+	return float3(s.p.x, z - center + s.p.z, s.p.y) * 100.0 - float3(uz.x * 900.0, uz.y * 100.0, 0);
+}
